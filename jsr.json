@@ -1,0 +1,10 @@
+{
+  "name": "@inola-ai/sdk",
+  "version": "1.0.0",
+  "license": "MIT",
+  "exports": "./src/index.ts",
+  "publish": {
+    "include": ["src/**/*.ts", "README.md", "LICENSE", "NOTICE", "jsr.json"],
+    "exclude": ["src/**/*.test.ts", "src/generated/**"]
+  }
+}
