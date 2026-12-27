@@ -159,7 +159,7 @@ describe("requests", () => {
     expect(requests[0]?.init?.method).toBe("GET");
     const headers = requests[0]?.init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer secret");
-    expect(headers["User-Agent"]).toBe(`inola-sdk/${VERSION}`);
+    expect(headers["User-Agent"]).toBe(`inola-sdk-js/${VERSION} ${describeRuntime()}`);
     expect(headers["X-Inola-SDK"]).toBe(`inola-sdk/${VERSION}`);
     expect(headers["X-Inola-Runtime"]).toBe(describeRuntime());
     expect(headers["X-Inola-Runtime"]).toMatch(/^node\/\d+\.\d+\.\d+ \(\w+; \w+\)$/);

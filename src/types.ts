@@ -360,7 +360,10 @@ export interface BatchListOptions extends RequestOptions {
 
 /** Why one item of a batch failed. */
 export interface BatchItemError {
-  /** `invalid_request`, `too_long`, `item_failed` or `service_refused`. */
+  /**
+   * `invalid_request`, `too_long`, `item_failed` or `service_refused`. `invalid_response` is set by
+   * the SDK: the item was answered, but the answer could not be read.
+   */
   readonly code: string;
   readonly message: string;
   readonly param?: string;

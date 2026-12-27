@@ -148,7 +148,10 @@ const asObject = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>) // a non-null, non-array object
     : undefined;
 
-/** Parse the JSONL of a batch result or error file. */
+/**
+ * Parse the JSONL of a batch result or error file. An answer that cannot be read becomes that
+ * item's `error`, so it does not cost the other items their results.
+ */
 const parseResults = <Q extends Questions>(text: string, res: Response): BatchResult<Q>[] =>
   text
     .split("\n")
@@ -173,12 +176,25 @@ const parseResults = <Q extends Questions>(text: string, res: Response): BatchRe
       const wrapped = asObject(item.response);
       const body = asObject(wrapped?.body);
       const status = typeof wrapped?.status_code === "number" ? wrapped.status_code : undefined;
+      let response: BatchResult<Q>["response"] = null;
+      let error = (asObject(item.error) ?? null) as BatchResult<Q>["error"];
+      if (body !== undefined) {
+        try {
+          // Each body is an `infer` response, lifted the same way as one sent in real time.
+          response = asInferResult<Q>(body, res);
+        } catch (cause) {
+          if (!(cause instanceof APIResponseValidationError)) throw cause;
+          error ??= {
+            code: "invalid_response",
+            message: `Line ${index + 1} of the batch file has a response without \`output.answers\`.`,
+          };
+        }
+      }
       return {
         id: item.id,
         custom_id: item.custom_id,
         ...(status === undefined ? {} : { status_code: status }),
-        // Each body is an `infer` response, lifted the same way as one sent in real time.
-        response: body === undefined ? null : asInferResult<Q>(body, res),
-        error: (asObject(item.error) ?? null) as BatchResult<Q>["error"],
+        response,
+        error,
       };
     });

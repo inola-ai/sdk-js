@@ -50,7 +50,7 @@ describe("release regressions", () => {
       expect(headers.get("x-team")).toBe("call");
       expect(headers.get("content-type")).toBe("application/json");
       expect(headers.get("accept")).toBe("application/json");
-      expect(headers.get("user-agent")).toMatch(/^inola-sdk\//);
+      expect(headers.get("user-agent")).toMatch(/^inola-sdk-js\//);
       expect(headers.get("x-inola-sdk")).toMatch(/^inola-sdk\//);
       expect(headers.get("x-inola-runtime")).not.toContain("bad");
       expect(headers.get("x-inola-retry-count")).toBe(index === 0 ? null : "1");

@@ -2,6 +2,12 @@
 
 Release by renaming `## Unreleased` to `## vX.Y.Z (YYYY-MM-DD)`, matching the version in `package.json`.
 
+## v1.0.1 (2026-12-27)
+
+- a batch answer that cannot be read becomes that item's `error` with the code `invalid_response`; the other items keep
+  their results;
+- `User-Agent` names the SDK language and runtime: `inola-sdk-js/1.0.1 node/22.23.4 (linux; x64)`.
+
 ## v1.0.0 (2026-12-09)
 
 First version of the Inola SDK. It starts from typesafe-sdk-js 0.7.0 (MIT, see `LICENSE`) and adds:

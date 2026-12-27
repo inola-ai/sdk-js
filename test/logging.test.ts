@@ -101,7 +101,9 @@ describe("custom logger and level filtering", () => {
       headers: {
         Authorization: "Bearer ***cdef",
         Accept: "application/json",
-        "User-Agent": `inola-sdk/${VERSION}`,
+        "User-Agent": expect.stringMatching(
+          new RegExp(`^inola-sdk-js/${VERSION.replaceAll(".", "\\.")} node/`),
+        ),
         "X-Inola-SDK": `inola-sdk/${VERSION}`,
         "X-Inola-Runtime": expect.stringMatching(/^node\//),
       },

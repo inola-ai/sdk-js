@@ -665,7 +665,7 @@ export class InolaClient {
     const headers = mergeHeaders(req.headers, {
       Authorization: `Bearer ${this.#apiKey}`,
       Accept: "application/json",
-      "User-Agent": `inola-sdk/${VERSION}`,
+      "User-Agent": `inola-sdk-js/${VERSION} ${RUNTIME}`,
       "X-Inola-SDK": `inola-sdk/${VERSION}`,
       "X-Inola-Runtime": RUNTIME,
       // fetch sets a form's content type, with its boundary.

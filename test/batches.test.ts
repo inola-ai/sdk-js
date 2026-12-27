@@ -184,6 +184,24 @@ describe("batches", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("an unreadable answer costs only its own item", async () => {
+    const broken = {
+      ...OUTPUT,
+      custom_id: "doc-2",
+      response: { status_code: 200, body: { model: "decider-mini" } },
+    };
+    const lines = [OUTPUT, broken, { ...OUTPUT, custom_id: "doc-3" }];
+    const { client: c } = client(() => text(lines.map((line) => JSON.stringify(line)).join("\n")));
+    const results = await c.batches.results({ ...BATCH, error_file_id: null });
+    expect(results.map((r) => r.custom_id)).toEqual(["doc-1", "doc-2", "doc-3"]);
+    expect(results.map((r) => r.response !== null)).toEqual([true, false, true]);
+    expect(results[1]?.status_code).toBe(200);
+    expect(results[1]?.error).toEqual({
+      code: "invalid_response",
+      message: "Line 2 of the batch file has a response without `output.answers`.",
+    });
+  });
+
   it("rejects a line that is not a batch result", async () => {
     const { client: c } = client(() => text("not json\n"));
     const batch = { ...BATCH, error_file_id: null };
