@@ -2,6 +2,17 @@
 
 Release by renaming `## Unreleased` to `## vX.Y.Z (YYYY-MM-DD)`, matching the version in `package.json`.
 
+## v1.1.0 (2026-12-30)
+
+- `quote(instructions, format?)`: an open question to `resolver-mini`, answered with the pieces of the text
+  (`answers[name].spans`), each with its place, its confidence and, with the format `quantity`, its number and unit;
+- `infer`, `inferMany` and `batches.line`/`lines` take any set of questions for any model: a question the model does not
+  answer is not sent and comes back with `type: "unsupported"`, so the fields of an `infer` answer can be `undefined`
+  in the types. So does the detector question `ipi` asked of another model. `batches.results` takes `questions` to type
+  the results and add the unsupported ones;
+- `id`, `version`, `output_schema_id` and `created_at` of an `infer` result are optional: they are absent when no request
+  was made.
+
 ## v1.0.1 (2026-12-27)
 
 - a batch answer that cannot be read becomes that item's `error` with the code `invalid_response`; the other items keep

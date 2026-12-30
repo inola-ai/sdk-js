@@ -64,5 +64,6 @@ export const EXPECTED_VALUE_EXPORTS: string[] = [
   "choice",
   "noul",
   "questionnaire",
+  "quote",
   "score",
 ].sort();

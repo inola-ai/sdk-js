@@ -63,8 +63,36 @@ export interface ScoreQuestion<T extends ScoreCriteria = ScoreCriteria> {
   allow_unsure?: boolean;
 }
 
+/**
+ * The kind of value a quote question looks for.
+ *
+ * `text` is any text, as when no format is named; `short_text` and `id` stay within one short run;
+ * `number` leaves the unit out; `quantity` is a number with its unit; the others are a whole value
+ * of that kind.
+ */
+export type QuoteFormat =
+  | "text"
+  | "short_text"
+  | "id"
+  | "number"
+  | "quantity"
+  | "percent"
+  | "date"
+  | "url"
+  | "email"
+  | "phone";
+
+/** An open question, answered with the pieces of the text that hold the answer, copied word for word. */
+export interface QuoteQuestion {
+  type: "quote";
+  /** The question to answer with pieces of the text. */
+  instructions: string;
+  /** The kind of value each piece must be; any text when omitted. */
+  format?: QuoteFormat;
+}
+
 /** A question identified by its `type` field. */
-export type Question = NoulQuestion | ScoreQuestion | ChoiceQuestion;
+export type Question = NoulQuestion | ScoreQuestion | ChoiceQuestion | QuoteQuestion;
 
 /** Questions keyed by the names used to identify their answers: a questionnaire. */
 export interface Questions {
@@ -164,6 +192,58 @@ export interface ScoreResponse<T extends ScoreCriteria = ScoreCriteria> {
   readonly probabilities_with_unsure?: Readonly<Record<string, number>>;
 }
 
+/**
+ * A piece of the text and where it stands. `start` and `end` count characters as Unicode code
+ * points, not the UTF-16 units of `String.slice`: for a text `state` the piece is
+ * `[...state].slice(start, end).join("")`.
+ */
+export interface QuotePart {
+  /** The piece, exactly as it stands in the text. */
+  readonly text: string;
+  readonly start: number;
+  /** After the last character. */
+  readonly end: number;
+}
+
+/** A piece of the text that answers a quote question. */
+export interface QuoteSpan extends QuotePart {
+  /** Probability that the piece is an answer, from zero to one. */
+  readonly confidence: number;
+  /** Format `quantity`: the number. */
+  readonly value?: QuotePart | null;
+  /** Format `quantity`: the unit, or `null` when there is none. */
+  readonly unit?: QuotePart | null;
+}
+
+/** The pieces of the text that answer a quote question. */
+export interface QuoteResponse {
+  readonly type: "quote";
+  /** The pieces, the most confident first; empty when the text holds no answer. */
+  readonly spans: readonly QuoteSpan[];
+  /** Probability that the text does not say, from zero to one; independent of the pieces. */
+  readonly unsure: number;
+  /** Probability that the answer lies outside the pieces, or `null` when there are none. */
+  readonly rest: number | null;
+  /** The format the question named. */
+  readonly format?: string;
+}
+
+type AnswerField = Exclude<
+  keyof NoulResponse | keyof ChoiceResponse | keyof ScoreResponse | keyof QuoteResponse,
+  "type"
+>;
+
+/**
+ * Stands for an answer when the model does not answer questions of this kind. Set by the SDK: the
+ * question was not sent, and the other questions were answered as usual. The fields of the other
+ * answers are declared absent, so `answers.billing.noul` can be read without checking `type` first.
+ */
+export interface UnsupportedResponse extends Readonly<Partial<Record<AnswerField, undefined>>> {
+  readonly type: "unsupported";
+  /** The `type` of the question. */
+  readonly question_type: string;
+}
+
 /** The answer type for a question, preserving its criteria keys. */
 export type ResultFor<T extends Question> = T extends NoulQuestion
   ? NoulResponse
@@ -171,7 +251,12 @@ export type ResultFor<T extends Question> = T extends NoulQuestion
     ? ScoreResponse<S>
     : T extends ChoiceQuestion<infer E>
       ? ChoiceResponse<E>
-      : never;
+      : T extends QuoteQuestion
+        ? QuoteResponse
+        : never;
+
+/** An answer of `infer`: that of the question, or `unsupported` when the model does not answer its kind. */
+export type InferAnswerFor<T extends Question> = ResultFor<T> | UnsupportedResponse;
 
 /** Token usage for a request. */
 export interface Usage {
@@ -217,17 +302,18 @@ export interface InferUsage extends Usage {
 
 /** The result of `infer`: answers keyed by question name, with the model version that gave them. */
 export interface InferResult<Q extends Questions = Questions> {
-  readonly id: string;
+  /** Request id; like the other optional fields, absent when the model answers none of the questions and no request was made. */
+  readonly id?: string;
   readonly model: string;
   /** The model version that answered. */
-  readonly version: string;
+  readonly version?: string;
   /** The schema of the output, such as `decision.v1`. */
-  readonly output_schema_id: string;
+  readonly output_schema_id?: string;
   /** Answers with types inferred from the supplied questions (`output.answers` in the API). */
-  readonly answers: { readonly [K in keyof Q]: ResultFor<Q[K]> };
+  readonly answers: { readonly [K in keyof Q]: InferAnswerFor<Q[K]> };
   readonly usage: InferUsage;
   /** When the response was made, as an ISO 8601 time. */
-  readonly created_at: string;
+  readonly created_at?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -358,6 +444,15 @@ export interface BatchListOptions extends RequestOptions {
   after?: string;
 }
 
+/** Options of `batches.results`. */
+export interface BatchResultsOptions<Q extends QuestionsLike = Questions> extends RequestOptions {
+  /**
+   * The questions the batch was built from. With them, answers are typed, and a question the model
+   * does not answer comes back as `unsupported`, as `infer` returns it; without them it is missing.
+   */
+  questions?: Q;
+}
+
 /** Why one item of a batch failed. */
 export interface BatchItemError {
   /**
@@ -406,7 +501,9 @@ export interface InferRequest<Q extends QuestionsLike = Questions> {
   state: NonNullable<EntryType>;
   /**
    * Named questions, or a lone question (answered as `question`); for a detector, the kind of
-   * detection, such as `{ injection: noul("ipi") }`. Optional for a detector.
+   * detection, such as `{ injection: noul("ipi") }`. Optional for a detector. Any set can go to any
+   * model: a question the model does not answer, such as a `quote` for `decider-mini`, is not sent
+   * and comes back with `type: "unsupported"`. When it answers none, no request is made.
    */
   questions?: Q;
   /** Model name; omitted values inherit `defaultModel`. */

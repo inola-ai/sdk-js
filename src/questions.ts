@@ -7,6 +7,8 @@ import type {
   Question,
   Questions,
   QuestionsLike,
+  QuoteFormat,
+  QuoteQuestion,
   ScoreCriteria,
   ScoreQuestion,
 } from "./types";
@@ -78,6 +80,19 @@ export const choice = <const T extends ChoiceCriteria>(
   return { type: "choice", instructions, criteria };
 };
 
+/**
+ * Create an open question, answered with the pieces of the text that hold the answer, copied word
+ * for word. `resolver-mini` answers it.
+ *
+ * @param instructions - The question as text.
+ * @param format - The kind of value each piece must be, such as `"quantity"`; any text when omitted.
+ */
+export const quote = (instructions: string, format?: QuoteFormat): QuoteQuestion => ({
+  type: "quote",
+  instructions,
+  ...(format === undefined ? {} : { format }),
+});
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -110,6 +125,12 @@ const validateNoul = (name: string, { instructions, criteria }: NoulQuestion): v
   }
 };
 
+const validateQuote = (name: string, { instructions }: QuoteQuestion): void => {
+  if (typeof instructions !== "string" || instructions.trim() === "") {
+    throw new InolaError(`Quote question "${name}" instructions must be a nonempty string.`);
+  }
+};
+
 /** The name a lone question gets as a questionnaire of one. */
 export const SINGLE_QUESTION_NAME = "question";
 
@@ -134,8 +155,8 @@ export const questionnaire = <const Q extends Questions>(questions: Q): Readonly
 
 /**
  * Reject empty question sets, score questions without a nonempty list of criteria, choice
- * questions without a nonempty map of criteria, and noul questions with non-object criteria or
- * with neither instructions nor a described outcome.
+ * questions without a nonempty map of criteria, noul questions with non-object criteria or with
+ * neither instructions nor a described outcome, and quote questions without text to ask.
  */
 export const validateQuestions = (questions: Questions): void => {
   if (Object.keys(questions).length === 0) {
@@ -144,6 +165,7 @@ export const validateQuestions = (questions: Questions): void => {
   for (const [name, question] of Object.entries(questions)) {
     if (question.type === "choice") validateChoice(name, question);
     if (question.type === "noul") validateNoul(name, question);
+    if (question.type === "quote") validateQuote(name, question);
     if (question.type !== "score") continue;
     if (!Array.isArray(question.criteria)) {
       throw new InolaError(

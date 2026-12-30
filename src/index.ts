@@ -17,7 +17,7 @@ export {
   UnprocessableEntityError,
 } from "./errors";
 export { LOG_LEVELS } from "./logging";
-export { choice, noul, questionnaire, score } from "./questions";
+export { choice, noul, questionnaire, quote, score } from "./questions";
 export type { Batches } from "./resources/batches";
 export type { Files } from "./resources/files";
 export type { Models } from "./resources/models";

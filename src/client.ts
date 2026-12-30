@@ -21,8 +21,9 @@ import {
   redactHeaders,
   withLevel,
 } from "./logging";
+import { mergeAnswers, splitQuestions } from "./model-support";
 import { toQuestions, validateQuestions } from "./questions";
-import { Batches } from "./resources/batches";
+import { Batches, namedInputs } from "./resources/batches";
 import { Files } from "./resources/files";
 import { Models } from "./resources/models";
 import {
@@ -39,7 +40,6 @@ import type {
   Compression,
   DetectRequest,
   DetectResult,
-  EntryType,
   Fetch,
   InferManyRequest,
   InferRequest,
@@ -56,6 +56,7 @@ import type {
   States,
   SystemOneRequest,
   SystemOneResult,
+  UnsupportedResponse,
 } from "./types";
 import { VERSION } from "./version";
 
@@ -317,8 +318,19 @@ export interface Transport {
     validate?: (body: unknown, res: Response) => T,
   ): APIPromise<T>;
   readonly defaultModel: string | undefined;
-  /** The body `infer` would send for `request`, checked as `infer` checks it. */
-  inferBody(request: InferRequest<QuestionsLike>): object;
+  /** The call `infer` would make for `request`, checked as `infer` checks it. */
+  inferCall(request: InferRequest<QuestionsLike>): InferCall;
+}
+
+/** An `infer` call: the body to send, and the answers of the questions its model does not answer. */
+interface InferCall {
+  model: string;
+  body: object;
+  /** Every question, in order. */
+  names: readonly string[];
+  unsupported: Record<string, UnsupportedResponse>;
+  /** The model answers none of the questions, so there is nothing to send. */
+  isEmpty: boolean;
 }
 
 interface ResolvedRequest {
@@ -405,7 +417,7 @@ export class InolaClient {
     const transport: Transport = {
       request: (method, path, options, validate) => this.#request(method, path, options, validate),
       defaultModel: this.defaultModel,
-      inferBody: (request) => this.#inferBody(request),
+      inferCall: (request) => this.#inferCall(request),
     };
     this.models = new Models(transport);
     this.files = new Files(transport);
@@ -488,13 +500,19 @@ export class InolaClient {
     request: InferRequest<Q>,
     options: RequestOptions = {},
   ): APIPromise<InferResult<Named<Q>>> {
-    let body: object;
+    let call: InferCall;
     try {
-      body = this.#inferBody(request);
+      call = this.#inferCall(request);
     } catch (err) {
       return rejectedAPIPromise(err);
     }
-    return this.#request("POST", "/v1/infer", { ...options, body }, asInferResult<Named<Q>>);
+    const { body, names, unsupported } = call;
+    if (call.isEmpty)
+      return new APIPromise(Promise.resolve(noContent()), async () => localResult(call));
+    return this.#request("POST", "/v1/infer", { ...options, body }, (received, res) => {
+      const result = asInferResult<Named<Q>>(received, res);
+      return names.length === 0 ? result : withAnswers(result, names, unsupported);
+    });
   }
 
   /**
@@ -531,16 +549,14 @@ export class InolaClient {
     if (mode !== "online" && mode !== "batch") {
       throw new InolaError('mode must be "online" or "batch".');
     }
-    // Checks every input before anything is sent.
-    const lines = this.batches.lines(many);
     if (mode === "batch") {
-      const file = await this.files.create(lines, options);
+      const file = await this.files.create(this.batches.lines(many), options);
       return this.batches.create(file.id, options);
     }
     const { states, ...rest } = many;
-    const inputs = Array.isArray(states)
-      ? [...states]
-      : Object.values(states as Record<string, NonNullable<EntryType>>);
+    const inputs = namedInputs(states).map(([, state]) => state);
+    // Checks every input before anything is sent.
+    for (const state of inputs) this.#inferCall({ ...rest, state });
     const results = await mapLimit(inputs, MAX_IN_FLIGHT, (state) =>
       this.infer({ ...rest, state }, options),
     );
@@ -577,15 +593,15 @@ export class InolaClient {
       if (typeof text !== "string") {
         throw new InolaError("Text is required and must be a string.");
       }
-      body = this.#inferBody({ model, state: text, questions: DETECT_QUESTIONS, threshold });
+      body = this.#inferCall({ model, state: text, questions: DETECT_QUESTIONS, threshold }).body;
     } catch (err) {
       return rejectedAPIPromise(err);
     }
     return this.#request<DetectResult>("POST", "/v1/infer", { ...options, body }, asVerdict);
   }
 
-  /** Build an `infer` body, rejecting what the API would refuse before anything is sent. */
-  #inferBody(request: InferRequest<QuestionsLike>): object {
+  /** Build an `infer` call, rejecting what the API would refuse before anything is sent. */
+  #inferCall(request: InferRequest<QuestionsLike>): InferCall {
     if (request.state == null) throw new InolaError("State is required.");
     const questions = request.questions === undefined ? undefined : toQuestions(request.questions);
     if (questions !== undefined) validateQuestions(questions);
@@ -598,12 +614,20 @@ export class InolaClient {
       throw new InolaError("threshold must be between 0 and 1.");
     }
     const input: Record<string, unknown> = { state: request.state };
-    if (questions !== undefined) input.questions = questions;
+    const names = Object.keys(questions ?? {});
+    const { asked, unsupported } = splitQuestions(model, questions ?? {});
+    if (questions !== undefined) input.questions = asked;
     const body: Record<string, unknown> = { model, input };
     if (version !== undefined) body.version = version;
     if (threshold !== undefined) body.options = { threshold };
     // Serialized now, so changes to the request after this call don't change what is sent.
-    return JSON.parse(serializeRequest(body));
+    return {
+      model,
+      body: JSON.parse(serializeRequest(body)),
+      names,
+      unsupported,
+      isEmpty: names.length > 0 && Object.keys(asked).length === 0,
+    };
   }
 
   /** Send a request and parse its response body, checked by `validate` when one is given. */
@@ -842,6 +866,26 @@ export const asInferResult = <Q extends Questions>(
   const { output: _output, ...rest } = record;
   return { ...rest, answers } as unknown as InferResult<Q>; // answers follow the questions sent
 };
+
+/** An `infer` result with its answers in the order of the questions, the unsupported ones among them. */
+export const withAnswers = <R extends { readonly answers: object }>(
+  result: R,
+  names: readonly string[],
+  unsupported: Readonly<Record<string, UnsupportedResponse>>,
+): R => ({
+  ...result,
+  answers: mergeAnswers(names, result.answers as Record<string, unknown>, unsupported),
+});
+
+/** The result of a call that has nothing to send. */
+const localResult = <Q extends Questions>({ model, unsupported }: InferCall): InferResult<Q> => ({
+  model,
+  answers: unsupported as InferResult<Q>["answers"], // every question is unsupported
+  usage: { input_tokens: 0, output_tokens: 0, tokens: 0 },
+});
+
+/** Stands for the HTTP response of a call that made no request. */
+const noContent = (): Response => new Response(null, { status: 204 });
 
 /** Return the detector's answer to `detect` as a verdict, or throw when it lacks a required field. */
 const asVerdict = (body: unknown, res: Response): DetectResult => {

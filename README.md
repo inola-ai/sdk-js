@@ -33,6 +33,41 @@ and `detect` asks a detector for a verdict.
 There is no default model: pass `model` on each call, or set `INOLA_DEFAULT_MODEL` (or `defaultModel`) to use one for every call that names none. `client.models.list()` shows the available names. `detect` always takes `model`. Answer types are inferred
 from your questions. The package ships ESM, CommonJS and TypeScript declarations.
 
+### Quotes
+
+`resolver-mini` also answers open questions with the pieces of the text that hold the answer, copied word for word:
+
+```ts
+import { quote } from "@inola-ai/sdk";
+
+const { answers } = await client.infer({
+  model: "resolver-mini",
+  state: "The term is 24 months. The fee is EUR 4,900 a month.",
+  questions: { term: quote("How long is the term?"), fee: quote("What is the fee?", "quantity") },
+});
+for (const span of answers.fee.spans ?? []) {
+  console.log(span.text, span.confidence, span.value, span.unit); // the most confident first
+}
+console.log(answers.term.unsure); // the probability that the text does not say
+```
+
+The second argument, `format`, is optional: `text`, `short_text`, `id`, `number`, `quantity`, `percent`, `date`, `url`,
+`email` or `phone`. `start` and `end` of a span count Unicode code points: for a text `state` the piece is
+`[...state].slice(span.start, span.end).join("")`.
+
+### One set of questions, any model
+
+`infer` takes any set of questions for any model. A question the model does not answer, such as a `quote` for
+`decider-mini`, comes back with `type: "unsupported"`, and the others are answered as usual. That is why the fields of
+an answer can be `undefined` in the types; check `answer.type` to tell:
+
+```ts
+if (answers.fee.type === "unsupported") console.log("not answered by this model", answers.fee.question_type);
+```
+
+If the model answers none of them, no request is made. In batch mode such questions are left out of the lines; pass the
+questions to `batches.results(batch, { questions })` to get them back as `unsupported`.
+
 ### Unsure
 
 A question of any type can ask for the probability that the model is unsure. It is off unless you set it, and the
@@ -62,7 +97,7 @@ let batch = await client.batches.create((await client.files.create(lines)).id);
 
 batch = await client.batches.retrieve(batch.id); // later
 if (batch.status === "completed") {
-  for (const r of await client.batches.results<typeof questions>(batch)) {
+  for (const r of await client.batches.results(batch, { questions })) {
     console.log(r.custom_id, r.response?.answers.billing.noul ?? r.error);
   }
 }
